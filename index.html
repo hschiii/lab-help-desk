@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lab Help Desk</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f4f3ec;font:16px Arial,sans-serif}main{max-width:1200px;min-width:730px;margin:12px auto}svg{width:100%;height:auto;display:block}g[role=button]:hover rect,g[role=button]:focus rect{stroke:#e4a34a;stroke-width:3}#error{color:#8c3112;text-align:center}</style>
+<main aria-label="Live lab help desk"></main><p id="error" role="alert"></p>
+<script>
+const board=document.querySelector('main'), errors=document.querySelector('#error');
+const reasons=['Code error','Setup issue','Question'];
+let seat=7,reason=0,version=0;
+async function refresh(){
+ const id=++version, focus=document.activeElement?.dataset?.key;
+ const r=await fetch('/board.svg?seat='+seat+'&reason='+reason);if(!r.ok)throw Error('Board unavailable.');
+ const svg=await r.text();if(id!==version)return;
+ board.innerHTML=svg;if(focus)board.querySelector('[data-key="'+focus+'"]')?.focus();
+}
+async function send(action,extra={}){
+ const r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,seat,...extra})});
+ if(!r.ok)throw Error('Action failed. Please try again.');
+}
+async function act(key){
+ if(key.startsWith('seat-')){seat=Number(key.split('-')[1]);await send('heartbeat')}
+ else if(key.startsWith('reason-'))reason=Number(key.split('-')[1]);
+ else if(key==='request')await send(key,{reason:reasons[reason]});
+ else if(key==='demo')await send(key);
+ else if(key.startsWith('done-')){const [,s,t]=key.split('-');await send('complete',{seat:Number(s),ticket:Number(t)})}
+ await refresh();
+}
+function fail(e){errors.textContent=e.message}
+board.onclick=e=>{const g=e.target.closest('[data-key]');if(g)act(g.dataset.key).catch(fail)};
+board.onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();act(e.target.dataset.key).catch(fail)}};
+async function poll(){try{await refresh()}catch(e){fail(e)}finally{setTimeout(poll,900)}}
+send('heartbeat').catch(fail);setInterval(()=>send('heartbeat').catch(fail),3000);poll();
+</script></html>
